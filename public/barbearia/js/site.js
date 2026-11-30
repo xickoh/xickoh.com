@@ -5,6 +5,8 @@ import {
 import { $, $$, esc, toast, openModal, closeModal, snip, sound, store, productArt, svcArt, invoiceDoc } from './ui.js';
 import { renderAdmin } from './admin.js';
 import { initFx, smokeBurst } from './fx.js';
+import { initWall, setCuts } from './wall.js';
+import { CUT_LIST, PAGE_CREDITS } from './cortes.js';
 
 const db = () => load();
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -31,15 +33,48 @@ soundBtn.addEventListener('click', () => {
 });
 
 // ============ botão bigode ============
+// A navalha corta o botão na largura toda, ao meio do bigode e do texto; a metade de baixo de cada um cai a desvanecer.
+function fallPiece(el, r) {
+  const isSvg = el.classList.contains('stache-svg');
+  const clone = isSvg ? el.cloneNode(true) : document.createElement('span');
+  if (isSvg) clone.setAttribute('class', 'piece-fall piece-svg frozen');
+  else { clone.className = 'piece-fall piece-label'; clone.textContent = el.textContent; }
+  clone.setAttribute('aria-hidden', 'true');
+  clone.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;--p:${el.style.getPropertyValue('--p')}`;
+  document.body.appendChild(clone);
+  const dist = innerHeight - r.top + 90;
+  const rot = (Math.random() < 0.5 ? -1 : 1) * (6 + Math.random() * 10);
+  const dx = (Math.random() - 0.5) * 50;
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    clone.style.transition = 'transform 1.2s cubic-bezier(.45,0,.85,.45), opacity 1s .25s ease-in';
+    clone.style.transform = `translate(${dx}px, ${dist}px) rotate(${rot}deg)`;
+    clone.style.opacity = '0';
+  }));
+  setTimeout(() => clone.remove(), 1600);
+}
+
 function stacheButton() {
   const btn = $('#stache-btn');
+  const label = btn.querySelector('.stache-label');
+  const svg = btn.querySelector('.stache-svg');
   btn.addEventListener('click', () => {
     if (btn.classList.contains('cutting')) return;
+    const br = btn.getBoundingClientRect(), sr = svg.getBoundingClientRect(), lr = label.getBoundingClientRect();
+    const cy = sr.top + sr.height / 2; // o corte passa a meio do bigode, que está centrado no botão
+    btn.style.setProperty('--cut-y', `${(cy - br.top).toFixed(1)}px`);
+    svg.style.setProperty('--p', `${(((cy - sr.top) / sr.height) * 100).toFixed(1)}%`);
+    label.style.setProperty('--p', `${(((cy - lr.top) / lr.height) * 100).toFixed(1)}%`);
     btn.classList.add('cutting');
     snip(2);
-    setTimeout(() => btn.classList.add('cut'), reduced ? 0 : 480);
+    setTimeout(() => {
+      btn.classList.add('is-cut');
+      if (!reduced) { fallPiece(label, lr); fallPiece(svg, sr); }
+    }, reduced ? 0 : 480);
     setTimeout(() => { $('#marcar').scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' }); }, reduced ? 0 : 900);
-    setTimeout(() => btn.classList.remove('cutting', 'cut'), 2200);
+    setTimeout(() => {
+      btn.classList.remove('cutting', 'is-cut');
+      [label, svg].forEach((el) => { el.classList.add('back'); setTimeout(() => el.classList.remove('back'), 600); });
+    }, 2200);
   });
 }
 
@@ -182,7 +217,7 @@ function notes() {
 }
 
 // ============ marcação ============
-const booking = { step: 1, barber: null, service: null, date: null, time: null, month: null, lastAppt: null };
+const booking = { step: 1, barber: null, service: null, date: null, time: null, month: null, lastAppt: null, ref: null };
 
 const relDay = (ds) => {
   const diff = Math.round((parseISO(ds) - today()) / 864e5);
@@ -190,6 +225,23 @@ const relDay = (ds) => {
   if (diff === 1) return 'amanhã';
   return fmtDate(ds, { weekday: 'short', day: 'numeric', month: 'short' });
 };
+
+function renderRef() {
+  const el = $('#ref-chip');
+  el.hidden = !booking.ref;
+  if (booking.ref) el.innerHTML = `Corte pedido: <b>${esc(booking.ref)}</b><button type="button" data-clear-ref aria-label="Tirar o corte pedido">✕</button>`;
+}
+
+// "Quero este corte": escolhe o serviço certo e leva à marcação com o corte anexado.
+function wantCut(c) {
+  booking.ref = c.name;
+  booking.service = c.service ?? 'cabelo';
+  booking.date = null; booking.month = null; booking.time = null;
+  booking.step = booking.barber ? 3 : 1;
+  renderBooking();
+  $('#marcar').scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' });
+  toast(`Corte «${c.name}» anexado à marcação.`);
+}
 
 function renderCrumbs() {
   const b = BARBERS.find((x) => x.id === booking.barber);
@@ -218,6 +270,7 @@ function renderBooking() {
   if (booking.shownStep != null && booking.shownStep !== booking.step) requestAnimationFrame(focusBooking);
   booking.shownStep = booking.step;
   renderCrumbs();
+  renderRef();
   const stage = $('#step-stage');
   const D = db();
   if (booking.step === 1) {
@@ -268,7 +321,7 @@ function ticketHtml(b, s, stamped = false) {
   return `<div class="ticket">
     <h4>Senha de cadeira</h4>
     <dl><dt>Barbeiro</dt><dd>${b.name}</dd><dt>Serviço</dt><dd>${s.name}</dd>
-    <dt>Dia</dt><dd>${fmtDate(booking.date, { weekday: 'long', day: 'numeric', month: 'long' })}</dd><dt>Hora</dt><dd>${booking.time}</dd><dt>Duração</dt><dd>${s.dur} min</dd></dl>
+    <dt>Dia</dt><dd>${fmtDate(booking.date, { weekday: 'long', day: 'numeric', month: 'long' })}</dd><dt>Hora</dt><dd>${booking.time}</dd><dt>Duração</dt><dd>${s.dur} min</dd>${booking.ref ? `<dt>Corte</dt><dd>${esc(booking.ref)}</dd>` : ''}</dl>
     <div class="total"><span>A pagar na casa</span><b>${eur(s.price)}</b></div>
     ${stamped ? '<span class="stamp">Marcado</span>' : ''}
   </div>`;
@@ -345,7 +398,8 @@ function bookingEvents() {
       return;
     }
     if (t.dataset.time) { booking.time = t.dataset.time; snip(1); booking.step = 4; renderBooking(); return; }
-    if (t.id === 'bk-again') { Object.assign(booking, { step: 1, barber: null, service: null, date: null, time: null, month: null }); renderBooking(); return; }
+    if (t.dataset.clearRef !== undefined) { booking.ref = null; renderBooking(); return; }
+    if (t.id === 'bk-again') { Object.assign(booking, { step: 1, barber: null, service: null, date: null, time: null, month: null, ref: null }); renderBooking(); return; }
     if (t.id === 'bk-admin') { location.hash = '#admin-marcacoes'; }
   });
   $('#booking').addEventListener('submit', (e) => {
@@ -358,7 +412,7 @@ function bookingEvents() {
     if (!info.slots.includes(booking.time)) { toast('Essa hora acabou de ser ocupada. Escolhe outra.'); booking.step = 3; renderBooking(); return; }
     const s = SERVICES.find((x) => x.id === booking.service);
     const appt = { id: nextId(D, 'a'), barber: booking.barber, service: s.id, dur: s.dur, date: booking.date, time: booking.time,
-      client: name, phone: phone.replace(/(\d{2})(\d{3})(\d{4})/, '$1 $2 $3'), status: 'booked', source: 'site', invoiceId: null, isNew: true };
+      client: name, phone: phone.replace(/(\d{2})(\d{3})(\d{4})/, '$1 $2 $3'), status: 'booked', source: 'site', invoiceId: null, isNew: true, note: booking.ref || '' };
     D.appointments.push(appt);
     save();
     store.set('jkm.me', { name, phone });
@@ -598,6 +652,9 @@ addEventListener('hashchange', route);
 
 // arranque
 initFx();
+setCuts(CUT_LIST);
+initWall(wantCut);
+$('#cut-credits').innerHTML = [...CUT_LIST.map((c) => `<li><b>${esc(c.name)}</b>: ${esc(c.credit)}, ${esc(c.lic)}</li>`), ...PAGE_CREDITS.map((x) => `<li>${esc(x)}</li>`)].join('');
 stacheButton();
 notes();
 bookingEvents();

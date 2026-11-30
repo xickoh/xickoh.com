@@ -12,3 +12,18 @@ escobar-assinatura.svg
 
 logo.png, logo-transparente.png, joao.jpg, joao-retrato.jpg
   Fornecidos pelo cliente.
+
+img/cortes/*  Fotos de cortes, Wikimedia Commons (licenças abaixo):
+  fade-barba.jpg: Randk1982, CC BY-SA 4.0. https://commons.wikimedia.org/wiki/File:Head_shot_of_Rand_Kirkorian.jpg
+  taper-classico.jpg: 8joKeaton, CC BY-SA 4.0. https://commons.wikimedia.org/wiki/File:Techno_cut_8jo_WATANABEhachijo.jpg
+  flat-top-fade.jpg: A0316, CC BY-SA 4.0. https://commons.wikimedia.org/wiki/File:Curl_Sponged_Hair_Before_%26_After.jpg
+  crista-skin-fade.jpg: Wikisteveb4, CC0. https://commons.wikimedia.org/wiki/File:Young_man_skin_fade_mohawk.jpg
+  rapado-degrade.jpg: Absock, CC0. https://commons.wikimedia.org/wiki/File:Photo_of_buzz_cut.jpg
+  mullet-classico.jpg: Mathimed, CC BY-SA 4.0. https://commons.wikimedia.org/wiki/File:Man_with_Mullet_2022.jpg
+  mullet-moderno.jpg: Wordzandguitar, CC BY-SA 4.0. https://commons.wikimedia.org/wiki/File:Modern_Mullet.jpg
+  mullet-ondulado.jpg: Steeev89, CC BY-SA 3.0. https://commons.wikimedia.org/wiki/File:Mullet_best.jpg
+  mullet-cor.jpg: Liege, CC0. https://commons.wikimedia.org/wiki/File:Jay_Jo_mullet.jpg
+  undercut-cor.jpg: Garry Knight, CC BY-SA 2.0. https://commons.wikimedia.org/wiki/File:%E3%83%84%E3%83%BC%E3%83%96%E3%83%AD%E3%83%83%E3%82%AF_%287180395321%29.jpg
+  rapado-barba.jpg: Luxkovacs, CC BY-SA 4.0. https://commons.wikimedia.org/wiki/File:Luca_Nowak_portrait.jpg
+  quiff-classico.jpg: Geoff Charles, CC BY-SA 4.0. https://commons.wikimedia.org/wiki/File:Man_with_glasses_and_a_quiff_hairstyle_%281490854%29.jpg
+  twists.jpg: Jack Alexus, CC BY-SA 4.0. https://commons.wikimedia.org/wiki/File:Marcus_Seaton_Modeling_ART%3F_Lightening_Crew_Neck.jpg

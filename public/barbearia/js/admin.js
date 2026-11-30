@@ -2,7 +2,7 @@ import {
   load, save, reset, SERVICES, BARBERS, WEEKDAYS, WEEKDAYS_SHORT, MONTHS, PAY_METHODS, iso, parseISO, addDays, today,
   eur, fmtDate, workSegments, onVacation, toMin, newInvoice, invoiceTotal, round2,
 } from './db.js';
-import { $, $$, esc, toast, openModal, closeModal, invoiceDoc } from './ui.js';
+import { $, $$, esc, toast, openModal, closeModal, invoiceDoc, qrSvg } from './ui.js';
 
 const db = () => load();
 const main = () => $('#admin-main');
@@ -12,11 +12,11 @@ const svcName = (id) => SERVICES.find((s) => s.id === id)?.name ?? id;
 const barberName = (id) => BARBERS.find((b) => b.id === id)?.name ?? id;
 const nf = (v, d = 0) => v.toLocaleString('pt-PT', { minimumFractionDigits: d, maximumFractionDigits: d });
 
-const state = { period: '30', billMonth: null, billSource: '', billMethod: '', billQuery: '', agendaDate: null, agendaMode: 'dia', schedBarber: 'joao', draft: null };
+const state = { period: '30', billMonth: null, billSource: '', billMethod: '', billQuery: '', agendaDate: null, agendaMode: 'dia', schedBarber: 'joao', draft: null, msg: { client: '', channel: 'whatsapp', tpl: 'livre', text: null } };
 
 export function renderAdmin(tab) {
   $$('#admin-nav a').forEach((a) => a.classList.toggle('active', a.dataset.tab === tab));
-  const fn = { painel, faturacao, marcacoes, stock, horario, faturas }[tab] ?? painel;
+  const fn = { painel, faturacao, marcacoes, stock, horario, faturas, mensagens, integracoes }[tab] ?? painel;
   fn();
 }
 
@@ -296,7 +296,7 @@ function marcacoes() {
     return `<section class="card day-block"><h3>${fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long' })}</h3>
       <p class="sub">${list.filter((a) => a.status !== 'cancelled').length} marcações${rev ? ` · ${eur(rev)} em serviços concluídos` : ''}${vac.length ? ` · ${vac.join(', ')}` : ''}</p>
       ${list.length ? `<div class="table-wrap"><table class="ledger"><thead><tr><th>Hora</th><th>Barbeiro</th><th>Cliente</th><th>Telefone</th><th>Serviço</th><th>Origem</th><th>Estado</th><th></th></tr></thead><tbody>
-      ${list.map((a) => `<tr><td>${a.time}</td><td>${barberName(a.barber)}</td><td>${esc(a.client)}${a.isNew ? ' <span class="pill info">nova</span>' : ''}</td><td>${esc(a.phone)}</td><td>${svcName(a.service)}</td><td>${a.source === 'site' ? 'Site' : 'Telefone'}</td>
+      ${list.map((a) => `<tr><td>${a.time}</td><td>${barberName(a.barber)}</td><td>${esc(a.client)}${a.isNew ? ' <span class="pill info">nova</span>' : ''}</td><td>${esc(a.phone)}</td><td>${svcName(a.service)}${a.note ? `<br><small style="color:var(--l-muted)">Corte: ${esc(a.note)}</small>` : ''}</td><td>${a.source === 'site' ? 'Site' : 'Telefone'}</td>
         <td><span class="pill ${STATUS[a.status][1]}">${STATUS[a.status][0]}</span></td>
         <td>${a.status === 'booked' ? `<div class="row-actions"><button data-act="done" data-id="${a.id}">Concluir e cobrar</button><button data-act="noshow" data-id="${a.id}">Faltou</button><button data-act="cancel" data-id="${a.id}">Cancelar</button></div>` : a.invoiceId ? `<div class="row-actions"><button data-act="inv" data-id="${a.invoiceId}">Fatura</button></div>` : ''}</td></tr>`).join('')}
       </tbody></table></div>` : '<p class="empty">Sem marcações.</p>'}</section>`;
@@ -510,5 +510,319 @@ function faturas() {
     toast(`Fatura ${inv.number} emitida.`);
     showInvoice(inv);
     faturas();
+  });
+}
+
+
+// ============ MENSAGENS (email e WhatsApp) ============
+// No protótipo o envio é simulado e fica registado. A versão real envia pela API do WhatsApp Business e por um serviço de email.
+const TEMPLATES = {
+  lembrete: { name: 'Lembrete de marcação', subject: 'Lembrete: {servico} {data} às {hora}',
+    text: 'Olá {nome}, lembramos a tua marcação de {servico} com o {barbeiro}, {data} às {hora}. Se não puderes vir, responde a esta mensagem para libertarmos a hora. Johnny King Moustache' },
+  confirmacao: { name: 'Marcação confirmada', subject: 'Marcação confirmada: {data} às {hora}',
+    text: 'Olá {nome}, está confirmada a tua marcação de {servico} com o {barbeiro}, {data} às {hora}. Rua de Aldoar, 000. Até lá.' },
+  remarcar: { name: 'Precisamos de remarcar', subject: 'Precisamos de remarcar a tua marcação',
+    text: 'Olá {nome}, tivemos um imprevisto e temos de remarcar o teu {servico} de {data} às {hora}. Escolhe outra hora em xickoh.com/barbearia ou responde a esta mensagem. Pedimos desculpa.' },
+  livre: { name: 'Vaga livre', subject: 'Há uma vaga livre na Johnny King Moustache',
+    text: 'Olá {nome}, ficou uma vaga livre {data} às {hora} com o {barbeiro}. Se quiseres, responde SIM e ficas com ela.' },
+  livre2: { name: 'Mensagem livre', subject: 'Johnny King Moustache', text: 'Olá {nome}, ' },
+};
+
+const slug = (n) => n.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z]+/g, '.').replace(/^\.|\.$/g, '');
+const emailOf = (n) => `${slug(n)}@exemplo.pt`;
+const dayWord = (ds) => {
+  const diff = Math.round((parseISO(ds) - today()) / 864e5);
+  return diff === 0 ? 'hoje' : diff === 1 ? 'amanhã' : fmtDate(ds, { weekday: 'long', day: 'numeric', month: 'long' });
+};
+
+function vars(client, appt) {
+  return { nome: client.split(' ')[0], servico: appt ? svcName(appt.service).toLowerCase() : 'corte', barbeiro: appt ? barberName(appt.barber) : 'João',
+    data: appt ? dayWord(appt.date) : 'amanhã', hora: appt ? appt.time : '10:00' };
+}
+const fill = (t, v) => t.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? `{${k}}`);
+
+function logMessage({ channel, client, tpl, text, subject, apptId = null }) {
+  const D = db();
+  const now = new Date();
+  D.messages.push({ id: `m${Date.now()}${Math.floor(Math.random() * 99)}`, channel, client, to: channel === 'whatsapp' ? (D.appointments.find((a) => a.client === client)?.phone ?? '') : emailOf(client),
+    tpl, text, subject, apptId, date: iso(now), time: now.toTimeString().slice(0, 5) });
+  save();
+}
+
+function preview(channel, client, text, subject) {
+  if (channel === 'whatsapp') {
+    return `<div class="wa-phone"><div class="wa-head"><span class="wa-avatar">${esc(client.slice(0, 1) || '?')}</span><b>${esc(client || 'Cliente')}</b></div>
+      <div class="wa-body"><div class="wa-bubble">${esc(text).replace(/\n/g, '<br>')}<span class="wa-time">${new Date().toTimeString().slice(0, 5)} ✓✓</span></div></div></div>`;
+  }
+  return `<div class="mail-prev"><dl><dt>De</dt><dd>Johnny King Moustache</dd><dt>Para</dt><dd>${esc(client ? emailOf(client) : '')}</dd><dt>Assunto</dt><dd><b>${esc(subject)}</b></dd></dl>
+    <div class="mail-body">${esc(text).replace(/\n/g, '<br>')}</div><div class="mail-sign">Johnny King Moustache · Rua de Aldoar, 000, Porto</div></div>`;
+}
+
+function sendModal({ channel, client, tpl, apptId, text, subject, onDone }) {
+  const box = openModal(`<div class="modal-head"><h3>${channel === 'whatsapp' ? 'WhatsApp' : 'Email'} para ${esc(client)}</h3><button class="icon-btn" data-close="modal" aria-label="Fechar">✕</button></div>
+    ${preview(channel, client, text, subject)}
+    <p class="sub" style="margin:.8rem 0 0">Protótipo: o envio é simulado e fica registado no histórico. Nenhuma mensagem sai.</p>
+    <div class="done-actions"><button class="btn btn-green" id="do-send">Enviar</button><button class="btn btn-ghost" data-close="modal">Cancelar</button></div>`, { paper: true });
+  $('#do-send', box).addEventListener('click', () => {
+    logMessage({ channel, client, tpl, text, subject, apptId });
+    closeModal();
+    toast(`${channel === 'whatsapp' ? 'WhatsApp' : 'Email'} enviado a ${client.split(' ')[0]} (simulado).`);
+    onDone?.();
+  });
+}
+
+function mensagens() {
+  const D = db();
+  const m = state.msg;
+  const t0 = iso(today());
+  // próximo dia com marcações para lembrar
+  let remDay = iso(addDays(today(), 1));
+  for (let i = 1; i < 8; i++) {
+    const d = iso(addDays(today(), i));
+    if (D.appointments.some((a) => a.date === d && a.status === 'booked')) { remDay = d; break; }
+  }
+  const upcoming = D.appointments.filter((a) => a.date === remDay && a.status === 'booked').sort((a, b) => a.time.localeCompare(b.time));
+  const sentFor = (id, ch) => D.messages.some((x) => x.apptId === id && x.tpl === 'lembrete' && x.channel === ch);
+  const clients = [...new Set(D.appointments.map((a) => a.client))].sort();
+
+  const nextAppt = (c) => D.appointments.filter((a) => a.client === c && a.status === 'booked' && a.date >= t0).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))[0];
+  const tpl = TEMPLATES[m.tpl];
+  const v = vars(m.client || 'Cliente', nextAppt(m.client));
+  const text = m.text ?? fill(tpl.text, v);
+  const subject = fill(tpl.subject, v);
+  const log = [...D.messages].sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time)).slice(0, 30);
+
+  main().innerHTML = `
+    <div class="a-head"><div><h1>Mensagens</h1><p>Lembretes e avisos aos clientes por WhatsApp e email. No protótipo o envio é simulado.</p></div></div>
+    <div class="grid-2">
+      <section class="card">
+        <h3>Lembretes para ${dayWord(remDay)}</h3><p class="sub">${upcoming.length} marcações. Um clique envia o lembrete.</p>
+        <div class="table-wrap rem-list"><table class="ledger"><thead><tr><th>Hora</th><th>Cliente</th><th>Barbeiro</th><th></th></tr></thead><tbody>
+        ${upcoming.map((a) => `<tr><td>${a.time}</td><td>${esc(a.client)}</td><td>${barberName(a.barber)}</td><td><div class="row-actions">
+          ${['whatsapp', 'email'].map((ch) => sentFor(a.id, ch) ? `<span class="pill ok">${ch === 'whatsapp' ? 'WhatsApp' : 'Email'} enviado</span>` : `<button data-rem="${a.id}" data-ch="${ch}">${ch === 'whatsapp' ? 'WhatsApp' : 'Email'}</button>`).join('')}</div></td></tr>`).join('') || '<tr><td colspan="4" class="empty">Sem marcações nos próximos dias.</td></tr>'}
+        </tbody></table></div>
+        ${upcoming.some((a) => !sentFor(a.id, 'whatsapp')) ? '<div class="done-actions"><button class="btn btn-green btn-sm" id="rem-all">Enviar a todos por WhatsApp</button></div>' : ''}
+      </section>
+      <section class="card">
+        <h3>Nova mensagem</h3><p class="sub">Escolhe o cliente, o canal e o modelo. Os campos entre chavetas preenchem-se sozinhos.</p>
+        <form id="msg-form" class="msg-form">
+          <label>Cliente<input class="a-input" id="m-client" list="m-clients" value="${esc(m.client)}" placeholder="Nome do cliente" autocomplete="off"></label>
+          <datalist id="m-clients">${clients.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
+          <div class="form-row"><div class="seg" id="m-channel"><button type="button" data-ch="whatsapp" aria-pressed="${m.channel === 'whatsapp'}">WhatsApp</button><button type="button" data-ch="email" aria-pressed="${m.channel === 'email'}">Email</button></div>
+            <select class="a-select" id="m-tpl" aria-label="Modelo">${Object.entries(TEMPLATES).map(([k, x]) => `<option value="${k}" ${k === m.tpl ? 'selected' : ''}>${x.name}</option>`).join('')}</select></div>
+          <label>Mensagem<textarea class="a-input" id="m-text" rows="5">${esc(text)}</textarea></label>
+          <button class="btn btn-green" type="submit">Pré-visualizar e enviar</button>
+        </form>
+        <div id="m-prev" style="margin-top:1rem">${preview(m.channel, m.client, text, subject)}</div>
+      </section>
+    </div>
+    <section class="card"><h3>Histórico</h3><p class="sub">Mensagens enviadas a partir daqui</p>
+      <div class="table-wrap"><table class="ledger"><thead><tr><th>Data</th><th>Canal</th><th>Para</th><th>Modelo</th><th>Mensagem</th></tr></thead><tbody>
+      ${log.map((x) => `<tr><td>${fmtDate(x.date)} ${x.time}</td><td>${x.channel === 'whatsapp' ? 'WhatsApp' : 'Email'}</td><td>${esc(x.client)}<br><small style="color:var(--l-muted)">${esc(x.to)}</small></td><td>${TEMPLATES[x.tpl]?.name ?? ''}</td><td class="wrap-cell">${esc(x.text.length > 90 ? x.text.slice(0, 90) + '…' : x.text)}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">Ainda não foi enviada nenhuma mensagem. Envia um lembrete acima.</td></tr>'}
+      </tbody></table></div></section>`;
+
+  const repreview = () => { $('#m-prev').innerHTML = preview(m.channel, m.client, $('#m-text').value, fill(TEMPLATES[m.tpl].subject, vars(m.client || 'Cliente', nextAppt(m.client)))); };
+  main().querySelector('tbody').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-rem]');
+    if (!b) return;
+    const a = D.appointments.find((x) => x.id === b.dataset.rem);
+    const vv = vars(a.client, a), T = TEMPLATES.lembrete;
+    sendModal({ channel: b.dataset.ch, client: a.client, tpl: 'lembrete', apptId: a.id, text: fill(T.text, vv), subject: fill(T.subject, vv), onDone: mensagens });
+  });
+  $('#rem-all')?.addEventListener('click', () => {
+    let n = 0;
+    for (const a of upcoming) if (!sentFor(a.id, 'whatsapp')) { const vv = vars(a.client, a); logMessage({ channel: 'whatsapp', client: a.client, tpl: 'lembrete', text: fill(TEMPLATES.lembrete.text, vv), subject: '', apptId: a.id }); n++; }
+    toast(`${n} lembretes enviados por WhatsApp (simulado).`);
+    mensagens();
+  });
+  $('#m-client').addEventListener('input', (e) => { m.client = e.target.value; if (m.text === null) { $('#m-text').value = fill(TEMPLATES[m.tpl].text, vars(m.client || 'Cliente', nextAppt(m.client))); } repreview(); });
+  $('#m-text').addEventListener('input', (e) => { m.text = e.target.value; repreview(); });
+  $('#m-tpl').addEventListener('change', (e) => { m.tpl = e.target.value; m.text = null; mensagens(); });
+  $('#m-channel').addEventListener('click', (e) => { const b = e.target.closest('[data-ch]'); if (b) { m.channel = b.dataset.ch; mensagens(); } });
+  $('#msg-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!clients.includes(m.client)) { toast('Escolhe um cliente da lista.'); $('#m-client').focus(); return; }
+    const T = TEMPLATES[m.tpl];
+    sendModal({ channel: m.channel, client: m.client, tpl: m.tpl, text: $('#m-text').value, subject: fill(T.subject, vars(m.client, nextAppt(m.client))), onDone: () => { m.text = null; mensagens(); } });
+  });
+}
+
+
+// ============ INTEGRAÇÕES (configuração de email, WhatsApp e assistente de voz/IA) ============
+// Só mostra como ficaria configurado: nada se liga a serviços reais e os dados ficam no browser.
+const PROVIDERS = { resend: 'Resend', brevo: 'Brevo', ses: 'Amazon SES' };
+const ALEXA_PERMS = [
+  ['today', 'Ler as marcações de hoje', 'Quem vem hoje e a que horas.'],
+  ['next', 'Dizer a próxima marcação', 'O próximo cliente, serviço e barbeiro.'],
+  ['tomorrow', 'Ler as marcações de amanhã', 'Quantas são e a primeira hora.'],
+  ['billing', 'Dizer a faturação do dia', 'Pede sempre o PIN falado.'],
+  ['create', 'Criar marcações por voz', 'Repete os dados e espera a tua confirmação.'],
+  ['cancel', 'Cancelar marcações por voz', 'Repete a marcação e espera a tua confirmação.'],
+  ['message', 'Enviar mensagens a clientes', 'Lê a mensagem em voz alta antes de enviar.'],
+];
+const setPath = (obj, path, val) => { const k = path.split('.'); const last = k.pop(); k.reduce((o, x) => o[x], obj)[last] = val; };
+
+function statusPill(on) { return on ? '<span class="pill ok">Ligado</span>' : '<span class="pill">Por ligar</span>'; }
+const sw = (path, on, label) => `<label class="switch-row"><span>${label}</span><span class="switch"><input type="checkbox" data-path="${path}" ${on ? 'checked' : ''}><span></span></span></label>`;
+
+function answerFor(q, cfg) {
+  const D = db();
+  const t0 = iso(today()), t1 = iso(addDays(today(), 1));
+  const who = (a) => cfg.nameMode === 'none' ? 'um cliente' : cfg.nameMode === 'full' ? a.client : a.client.split(' ')[0];
+  const day = (d) => D.appointments.filter((a) => a.date === d && a.status === 'booked').sort((a, b) => a.time.localeCompare(b.time));
+  const nowHM = new Date().toTimeString().slice(0, 5);
+  const say = (a) => `${a.time}, ${who(a)}, ${svcName(a.service).toLowerCase()} com o ${barberName(a.barber)}`;
+  if (q === 'hoje') {
+    if (!cfg.perms.today) return 'Não tenho permissão para ler as marcações. Podes ativá-la nas definições do assistente.';
+    const l = day(t0).filter((a) => a.time >= nowHM);
+    return l.length ? `Ainda tens ${l.length} marcações hoje. A seguir: ${say(l[0])}${l[1] ? `; depois ${say(l[1])}` : ''}.` : 'Já não tens mais marcações hoje.';
+  }
+  if (q === 'proxima') {
+    if (!cfg.perms.next) return 'Não tenho permissão para dizer a próxima marcação.';
+    const a = D.appointments.filter((x) => x.status === 'booked' && (x.date + x.time) >= (t0 + nowHM)).sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time))[0];
+    return a ? `A próxima marcação é ${a.date === t0 ? 'hoje' : a.date === t1 ? 'amanhã' : dayWord(a.date)}: ${say(a)}.` : 'Não há marcações a seguir.';
+  }
+  if (q === 'amanha') {
+    if (!cfg.perms.tomorrow) return 'Não tenho permissão para ler as marcações de amanhã.';
+    const l = day(t1);
+    return l.length ? `Amanhã tens ${l.length} marcações. A primeira é às ${l[0].time}, com o ${barberName(l[0].barber)}.` : 'Amanhã não tens marcações.';
+  }
+  if (!cfg.perms.billing) return 'Não tenho permissão para falar de faturação. Podes ativá-la nas definições do assistente.';
+  const v = round2(D.invoices.filter((i) => i.date === t0).reduce((s, i) => s + i.total, 0));
+  return `Hoje faturaste ${eur(v).replace(',', ' euros e ').replace(' €', ' cêntimos')}.`.replace('euros e 00 cêntimos', 'euros');
+}
+
+function integracoes() {
+  const D = db(), I = D.integrations, E = I.email, W = I.whatsapp, A = I.alexa;
+  const dom = E.domain;
+  main().innerHTML = `
+    <div class="a-head"><div><h1>Integrações</h1><p>Como ficam ligados o email, o WhatsApp e o assistente de voz. Neste protótipo só se vê a configuração: nada se liga a serviços reais.</p></div></div>
+    <div class="flow" aria-label="Esquema">
+      <span class="flow-node">Site e backoffice</span><i>⇄</i><span class="flow-node flow-core">API da barbearia<small>marcações · clientes · faturas</small></span><i>⇄</i>
+      <span class="flow-stack"><span class="flow-node">Email</span><span class="flow-node">WhatsApp</span><span class="flow-node">Alexa e IA</span></span>
+    </div>
+
+    <section class="card integ">
+      <header class="integ-head"><div><h3>Email</h3><p class="sub">Confirmações e lembretes enviados a partir do teu domínio.</p></div>${statusPill(E.on)}</header>
+      <div class="form-row" style="margin-bottom:.8rem">
+        <label>Serviço de envio<select class="a-select" data-path="email.provider">${Object.entries(PROVIDERS).map(([k, v]) => `<option value="${k}" ${E.provider === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+        <label style="flex:1;min-width:11rem">Chave de API<input class="a-input" type="password" data-path="email.apiKey" value="${esc(E.apiKey)}" autocomplete="off"></label>
+      </div>
+      <div class="form-row" style="margin-bottom:.8rem">
+        <label style="flex:1;min-width:11rem">Nome do remetente<input class="a-input" data-path="email.senderName" value="${esc(E.senderName)}"></label>
+        <label style="flex:1;min-width:13rem">Email do remetente<input class="a-input" type="email" data-path="email.senderEmail" value="${esc(E.senderEmail)}"></label>
+        <label style="flex:1;min-width:13rem">Respostas vão para<input class="a-input" type="email" data-path="email.replyTo" value="${esc(E.replyTo)}"></label>
+      </div>
+      <div class="grid-2" style="gap:18px">
+        <div><h4 class="integ-sub">Domínio johnnykingmoustache.pt</h4>
+          <ul class="dns">${[['spf', 'SPF', 'Diz quem pode enviar em nome do domínio'], ['dkim', 'DKIM', 'Assina cada email'], ['dmarc', 'DMARC', 'Define o que fazer com falsificações']].map(([k, n, d]) => `<li><span class="dns-dot ${dom[k] ? 'ok' : ''}"></span><b>${n}</b><span>${d}</span><em>${dom[k] ? 'Verificado' : 'Em falta'}</em></li>`).join('')}</ul>
+          ${dom.dmarc ? '' : '<button class="btn btn-ghost btn-sm" id="verify-dns" style="color:var(--l-ink)">Verificar DMARC</button>'}</div>
+        <div><h4 class="integ-sub">Envios automáticos</h4>
+          ${sw('email.auto.confirm', E.auto.confirm, 'Confirmação logo após marcar')}
+          ${sw('email.auto.reminder', E.auto.reminder, 'Lembrete antes da marcação')}
+          ${sw('email.auto.thanks', E.auto.thanks, 'Agradecimento depois do corte')}
+          <label class="switch-row"><span>Lembrar com antecedência de</span><select class="a-select" data-path="email.reminderHours">${['2', '24', '48'].map((h) => `<option value="${h}" ${E.reminderHours === h ? 'selected' : ''}>${h} horas</option>`).join('')}</select></label></div>
+      </div>
+      <div class="done-actions"><button class="btn btn-green btn-sm" id="email-test">Enviar email de teste</button>${E.on ? '<button class="btn btn-ghost btn-sm" id="email-off" style="color:var(--l-ink)">Desligar</button>' : '<button class="btn btn-green btn-sm" id="email-on">Ligar</button>'}</div>
+    </section>
+
+    <section class="card integ">
+      <header class="integ-head"><div><h3>WhatsApp</h3><p class="sub">Número da barbearia ligado ao WhatsApp Business.</p></div>${statusPill(W.on)}</header>
+      ${W.on ? `<div class="form-row" style="margin-bottom:.8rem"><label style="flex:1;min-width:12rem">Número ligado<input class="a-input" data-path="whatsapp.number" value="${esc(W.number)}"></label>
+        <button class="btn btn-ghost btn-sm" id="wa-off" style="color:var(--l-ink)">Desligar</button></div>
+        <div class="grid-2" style="gap:18px">
+          <div><h4 class="integ-sub">Envios automáticos</h4>
+            ${sw('whatsapp.auto.confirm', W.auto.confirm, 'Confirmação logo após marcar')}
+            ${sw('whatsapp.auto.reminder', W.auto.reminder, 'Lembrete antes da marcação')}
+            ${sw('whatsapp.auto.cancel', W.auto.cancel, 'Aviso quando uma marcação é cancelada')}
+            <label class="switch-row"><span>Lembrar com antecedência de</span><select class="a-select" data-path="whatsapp.reminderHours">${['2', '24', '48'].map((h) => `<option value="${h}" ${W.reminderHours === h ? 'selected' : ''}>${h} horas</option>`).join('')}</select></label></div>
+          <div><h4 class="integ-sub">Modelos de mensagem</h4>
+            <p class="sub" style="margin-bottom:.5rem">O WhatsApp só deixa a barbearia começar uma conversa com modelos aprovados pela Meta.</p>
+            <ul class="dns">${[['lembrete', 'Lembrete de marcação'], ['confirmacao', 'Marcação confirmada'], ['remarcar', 'Precisamos de remarcar']].map(([k, n]) => `<li><span class="dns-dot ${W.templates[k] === 'approved' ? 'ok' : 'wait'}"></span><b>${n}</b><span></span><em>${W.templates[k] === 'approved' ? 'Aprovado' : 'Em análise'}</em></li>`).join('')}</ul>
+            <h4 class="integ-sub" style="margin-top:.9rem">Respostas dos clientes</h4>
+            ${sw('whatsapp.aiReplies', W.aiReplies, 'Deixar a IA tratar das respostas')}
+            ${W.aiReplies ? `<label class="switch-row"><span>Quando o cliente pede uma hora</span><select class="a-select" data-path="whatsapp.aiMode"><option value="propose" ${W.aiMode === 'propose' ? 'selected' : ''}>Propõe e eu aprovo</option><option value="book" ${W.aiMode === 'book' ? 'selected' : ''}>Marca sozinha se houver vaga</option></select></label>` : ''}</div>
+        </div>` : `<p>Para ligar, lê um código QR com o WhatsApp Business do telemóvel da barbearia.</p><div class="done-actions"><button class="btn btn-green btn-sm" id="wa-on">Ligar WhatsApp</button></div>`}
+    </section>
+
+    <section class="card integ">
+      <header class="integ-head"><div><h3>Assistente de voz e IA</h3><p class="sub">Perguntar à Alexa pelas marcações. Só faz o que autorizares aqui.</p></div>${statusPill(A.on)}</header>
+      ${A.on ? `<div class="form-row" style="margin-bottom:1rem"><span><b>Dispositivo</b><br>${esc(A.device)}</span>
+          <label>Nomes dos clientes<select class="a-select" data-path="alexa.nameMode"><option value="first" ${A.nameMode === 'first' ? 'selected' : ''}>Só o primeiro nome</option><option value="full" ${A.nameMode === 'full' ? 'selected' : ''}>Nome completo</option><option value="none" ${A.nameMode === 'none' ? 'selected' : ''}>Nenhum (diz "um cliente")</option></select></label>
+          <label>PIN falado<input class="a-input" style="width:6rem" inputmode="numeric" maxlength="4" data-path="alexa.pin" value="${esc(A.pin)}" placeholder="4 dígitos"></label>
+          <button class="btn btn-ghost btn-sm" id="alexa-off" style="color:var(--l-ink)">Desligar</button></div>
+        <div class="grid-2" style="gap:18px">
+          <div><h4 class="integ-sub">O que a Alexa pode fazer</h4>
+            ${ALEXA_PERMS.map(([k, n, d]) => `<label class="switch-row"><span>${n}<small>${d}</small></span><span class="switch"><input type="checkbox" data-path="alexa.perms.${k}" ${A.perms[k] ? 'checked' : ''}><span></span></span></label>`).join('')}</div>
+          <div><h4 class="integ-sub">Experimentar</h4>
+            <p class="sub" style="margin-bottom:.5rem">Diz isto à Alexa e vê o que responderia com os dados de agora.</p>
+            <div class="try-list">${[['hoje', 'Alexa, pergunta ao Johnny King que marcações tenho hoje'], ['proxima', 'Alexa, pergunta ao Johnny King quem é o próximo'], ['amanha', 'Alexa, pergunta ao Johnny King como está amanhã'], ['fatura', 'Alexa, pergunta ao Johnny King quanto faturei hoje']].map(([k, f]) => `<button class="try-btn" data-try="${k}">“${f}”</button>`).join('')}</div>
+            <div class="alexa-bubble" id="alexa-ans" hidden></div></div>
+        </div>` : `<p>Para ligar, ativa a skill “Johnny King” na app Alexa e introduz o código que vai aparecer aqui.</p><div class="done-actions"><button class="btn btn-green btn-sm" id="alexa-on">Ligar Alexa</button></div>`}
+    </section>`;
+
+  // alterações nos campos e interruptores
+  main().addEventListener('change', onIntegChange);
+  main().addEventListener('click', onIntegClick);
+}
+
+function onIntegChange(e) {
+  const el = e.target.closest('[data-path]');
+  if (!el || !main().contains(el)) return;
+  const D = db();
+  let val = el.type === 'checkbox' ? el.checked : el.value;
+  if (el.dataset.path === 'alexa.pin') { val = String(val).replace(/\D/g, '').slice(0, 4); el.value = val; }
+  setPath(D.integrations, el.dataset.path, val);
+  save();
+  toast('Guardado.');
+  if (el.dataset.path === 'whatsapp.aiReplies') integracoes();
+}
+
+function onIntegClick(e) {
+  const b = e.target.closest('button');
+  if (!b || !main().contains(b)) return;
+  const D = db(), I = D.integrations;
+  if (b.id === 'verify-dns') {
+    b.disabled = true; b.textContent = 'A verificar…';
+    setTimeout(() => { I.email.domain.dmarc = true; save(); toast('DMARC verificado.'); integracoes(); }, 1200);
+  } else if (b.id === 'email-test') {
+    if (!I.email.on) { toast('Liga primeiro o email.'); return; }
+    toast(`Email de teste enviado para ${I.email.replyTo} (simulado).`);
+  } else if (b.id === 'email-off') { I.email.on = false; save(); integracoes(); }
+  else if (b.id === 'email-on') { I.email.on = true; save(); toast('Email ligado.'); integracoes(); }
+  else if (b.id === 'wa-off') { I.whatsapp.on = false; save(); integracoes(); }
+  else if (b.id === 'alexa-off') { I.alexa.on = false; I.alexa.device = ''; save(); integracoes(); }
+  else if (b.id === 'wa-on') connectWhatsApp();
+  else if (b.id === 'alexa-on') linkAlexa();
+  else if (b.dataset.try) {
+    const out = $('#alexa-ans');
+    out.hidden = false;
+    out.innerHTML = `<small>A Alexa responderia</small>${esc(answerFor(b.dataset.try, I.alexa)) }`;
+    if (b.dataset.try === 'fatura' && I.alexa.perms.billing) out.innerHTML += `<small style="margin-top:.4rem;display:block">${I.alexa.pin ? 'Antes pediria o PIN falado.' : 'Define um PIN acima: sem ele a faturação não é lida.'}</small>`;
+  }
+}
+
+function connectWhatsApp() {
+  const box = openModal(`<div class="modal-head"><h3>Ligar o WhatsApp Business</h3><button class="icon-btn" data-close="modal" aria-label="Fechar">✕</button></div>
+    <div class="qr-step"><div class="qr-big">${qrSvg('whatsapp-link-' + Date.now())}</div>
+      <ol><li>Abre o WhatsApp Business no telemóvel da barbearia.</li><li>Toca em Definições, depois em Dispositivos ligados.</li><li>Aponta a câmara para este código.</li></ol></div>
+    <p class="sub" style="margin-top:.8rem">Protótipo: o código é decorativo. O botão abaixo simula a leitura.</p>
+    <div class="done-actions"><button class="btn btn-green" id="sim-scan">Simular leitura do código</button><button class="btn btn-ghost" data-close="modal">Cancelar</button></div>`, { paper: true });
+  $('#sim-scan', box).addEventListener('click', (ev) => {
+    ev.target.disabled = true; ev.target.textContent = 'A ligar…';
+    setTimeout(() => { db().integrations.whatsapp.on = true; save(); closeModal(); toast('WhatsApp ligado.'); integracoes(); }, 1200);
+  });
+}
+
+function linkAlexa() {
+  const code = `${Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('')}-${Math.floor(1000 + Math.random() * 9000)}`;
+  const box = openModal(`<div class="modal-head"><h3>Ligar a Alexa</h3><button class="icon-btn" data-close="modal" aria-label="Fechar">✕</button></div>
+    <ol class="qr-step-list"><li>Na app Alexa, abre Mais, depois Skills e jogos.</li><li>Procura “Johnny King” e toca em Ativar.</li><li>Quando pedir, introduz este código:</li></ol>
+    <div class="link-code">${code}</div>
+    <p class="sub">Protótipo: o código não é verdadeiro. O botão abaixo simula a ligação.</p>
+    <div class="done-actions"><button class="btn btn-green" id="sim-link">Simular ligação</button><button class="btn btn-ghost" data-close="modal">Cancelar</button></div>`, { paper: true });
+  $('#sim-link', box).addEventListener('click', (ev) => {
+    ev.target.disabled = true; ev.target.textContent = 'A ligar…';
+    setTimeout(() => { const a = db().integrations.alexa; a.on = true; a.device = 'Echo Dot · balcão'; a.code = code; save(); closeModal(); toast('Alexa ligada.'); integracoes(); }, 1200);
   });
 }

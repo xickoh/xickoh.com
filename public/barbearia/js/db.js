@@ -177,6 +177,16 @@ export function newInvoice(db, { date, time, client, nif = '', lines, method, so
 
 export const nextId = (db, prefix) => `${prefix}${++db.seq.id}`;
 
+export function defaultIntegrations() {
+  return {
+    email: { on: true, provider: 'resend', apiKey: 're_••••••••••••', senderName: 'Johnny King Moustache', senderEmail: 'marcacoes@johnnykingmoustache.pt',
+      replyTo: 'joao@johnnykingmoustache.pt', domain: { spf: true, dkim: true, dmarc: false }, auto: { confirm: true, reminder: true, thanks: false }, reminderHours: '24' },
+    whatsapp: { on: true, number: '+351 91 000 0000', auto: { confirm: true, reminder: true, cancel: true }, reminderHours: '24',
+      aiReplies: false, aiMode: 'propose', templates: { lembrete: 'approved', confirmacao: 'approved', remarcar: 'pending' } },
+    alexa: { on: false, device: '', code: '', nameMode: 'first', pin: '', perms: { today: true, next: true, tomorrow: true, billing: false, create: false, cancel: false, message: false } },
+  };
+}
+
 // ---------- dados de demonstração ----------
 
 function seed() {
@@ -196,6 +206,8 @@ function seed() {
     ],
     appointments: [],
     invoices: [],
+    messages: [],
+    integrations: defaultIntegrations(),
     seq: { inv: 0, id: 0 },
   };
 
@@ -278,7 +290,7 @@ export function load() {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed.version === 1) { mem = parsed; return mem; }
+      if (parsed.version === 1) { parsed.messages ??= []; parsed.integrations ??= defaultIntegrations(); mem = parsed; return mem; }
     }
   } catch { /* sem localStorage: fica em memória */ }
   mem = seed();

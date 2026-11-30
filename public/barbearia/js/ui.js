@@ -111,7 +111,7 @@ export function invoiceDoc(inv) {
 }
 
 // Padrão tipo QR (decorativo), estável para cada número de fatura.
-function qrSvg(seedStr) {
+export function qrSvg(seedStr) {
   let h = 2166136261;
   for (const c of seedStr) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
   const n = 21; let cells = '';

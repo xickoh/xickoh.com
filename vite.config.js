@@ -10,10 +10,18 @@ const page = (path) => fileURLToPath(new URL(path, import.meta.url))
 const publicDirIndex = () => ({
   name: 'public-dir-index',
   configureServer(server) {
-    server.middlewares.use((req, _res, next) => {
-      const url = req.url.split('?')[0]
-      if (url.endsWith('/') && url !== '/' && existsSync(page(`./public${url}index.html`))) {
-        req.url = `${url}index.html`
+    server.middlewares.use((req, res, next) => {
+      const [url, query = ''] = req.url.split('?')
+      const dir = url.endsWith('/') ? url : `${url}/`
+      if (dir !== '/' && existsSync(page(`./public${dir}index.html`))) {
+        if (!url.endsWith('/')) {
+          // /barbearia sem barra vai para /barbearia/, como faz o alojamento
+          res.statusCode = 302
+          res.setHeader('Location', `${dir}${query ? `?${query}` : ''}`)
+          res.end()
+          return
+        }
+        req.url = `${url}index.html${query ? `?${query}` : ''}`
       }
       next()
     })

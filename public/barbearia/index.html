@@ -76,7 +76,7 @@
             <p class="hero-sub">Barbearia em Aldoar, no Porto. Cortes à tesoura e à máquina, barba com toalha quente e navalha.</p>
             <div class="hero-cta">
               <button class="stache-btn" id="stache-btn" aria-label="Marcar corte">
-                <svg class="stache-svg" viewBox="0 0 200 80" aria-hidden="true">
+                <svg class="stache-svg" viewBox="0 -8 200 80" aria-hidden="true">
                   <g class="m-half m-l">
                     <path d="M100 26 C88 14 68 12 52 22 C40 30 28 34 14 26 C18 42 34 52 54 50 C72 48 86 40 100 42 Z"/>
                     <path class="m-curl" d="M15 27 C6 22 4 12 12 9 C18 7 21 14 16 16"/>
@@ -85,10 +85,9 @@
                     <path d="M100 26 C112 14 132 12 148 22 C160 30 172 34 186 26 C182 42 166 52 146 50 C128 48 114 40 100 42 Z"/>
                     <path class="m-curl" d="M185 27 C194 22 196 12 188 9 C182 7 179 14 184 16"/>
                   </g>
-                  <line class="m-cutline" x1="0" y1="35" x2="200" y2="35"/>
-                  <use class="m-razor" href="#i-razor" x="-130" y="20" width="120" height="30"/>
                 </svg>
                 <span class="stache-label">Marcar corte</span>
+                <span class="cut-sweep" aria-hidden="true"><svg class="cs-razor" viewBox="0 0 120 30"><use href="#i-razor"/></svg></span>
               </button>
               <a class="next-slot" id="next-slot" href="#marcar"></a>
             </div>
@@ -125,22 +124,31 @@
         </div>
       </section>
 
-      <!-- A parede: o Escobar, em mural de rua -->
+      <!-- A parede: palmarés e cortes (mural de rua ao fundo) -->
       <section class="wall grain" id="parede">
         <img class="wall-bg" src="img/mural-medellin.jpg" alt="" width="1400" height="680" loading="lazy">
-        <div class="wrap wall-in">
-          <figure class="poster">
-            <span class="tape-bit tl" aria-hidden="true"></span><span class="tape-bit tr" aria-hidden="true"></span>
-            <img class="poster-face" src="img/escobar-stencil.png" alt="Retrato de Pablo Escobar em stencil" width="310" height="369">
-            <img class="poster-sign" src="img/escobar-assinatura.svg" alt="Assinatura de Pablo Escobar" width="782" height="547">
-            <figcaption>Pablo Escobar · Medellín</figcaption>
-          </figure>
-          <div class="wall-copy">
+        <div class="wrap">
+          <header class="sec-head">
             <p class="eyebrow">A parede</p>
-            <h2>Os hipopótamos do Escobar.</h2>
-            <p>Nos anos 80, o Escobar levou quatro hipopótamos para o zoo privado da Hacienda Nápoles. Depois da morte dele, em 1993, ficaram à solta no rio Magdalena e foram-se multiplicando. Hoje são <span class="spray">mais de cem</span>, e a Colômbia já os declarou espécie invasora.</p>
-            <p class="credit">Fundo: mural no Barrio Pablo Escobar, Medellín. Foto de Nigel Burgher, CC BY 2.0. Assinatura: domínio público.</p>
+            <h2>Concursos e cortes livres.</h2>
+            <p class="lede">O palmarés do Johnny e os cortes que mais se pedem. Os prémios desta parede são de exemplo até chegarem os verdadeiros.</p>
+          </header>
+          <p class="pal-count" id="pal-count"></p>
+          <div class="pal-row">
+            <div class="pal-wall" id="pal-wall"></div>
+            <figure class="poster-mini">
+              <span class="tape-bit tl" aria-hidden="true"></span>
+              <img src="img/escobar-stencil.png" alt="Retrato de Pablo Escobar em stencil" width="310" height="369">
+              <figcaption>Pablo Escobar · Medellín</figcaption>
+              <p class="quote">«Prefiero una tumba en Colombia que una cárcel en Estados Unidos.»<small>Frase atribuída a Escobar, contra a extradição.</small></p>
+            </figure>
           </div>
+          <div class="cuts-head">
+            <h3>Cortes</h3>
+            <div class="shop-filters" id="cut-filters" role="tablist"></div>
+          </div>
+          <div class="cut-grid" id="cut-grid"></div>
+          <details class="credits"><summary>Créditos das fotos</summary><ul id="cut-credits"></ul></details>
         </div>
       </section>
 
@@ -152,6 +160,7 @@
             <p class="lede">Escolhe o barbeiro, o serviço e a hora. Se precisares de desmarcar, liga para o 22 000 0000.</p>
           </header>
           <div class="booking" id="booking">
+            <p class="ref-chip" id="ref-chip" hidden></p>
             <ol class="crumbs" id="crumbs" aria-label="Passos"></ol>
             <div class="step-stage" id="step-stage"></div>
           </div>
@@ -213,7 +222,7 @@
       <div class="wrap footer-in">
         <span>© Johnny King Moustache · Aldoar</span>
         <span class="footer-quote">Bandido bonito é bandido feliz</span>
-        <span>Imagens do mural: Nigel Burgher, CC BY 2.0</span>
+        <span>Créditos das fotos em “A parede”</span>
         <span>Protótipo de apresentação</span>
       </div>
     </footer>
@@ -244,6 +253,8 @@
           <a href="#admin-marcacoes" data-tab="marcacoes">Marcações</a>
           <a href="#admin-stock" data-tab="stock">Loja e stock</a>
           <a href="#admin-horario" data-tab="horario">Horário e férias</a>
+          <a href="#admin-mensagens" data-tab="mensagens">Mensagens</a>
+          <a href="#admin-integracoes" data-tab="integracoes">Integrações</a>
           <a href="#admin-faturas" data-tab="faturas">Emitir fatura</a>
         </nav>
         <button class="btn btn-ghost btn-sm" id="reset-db">Repor dados de demonstração</button>
