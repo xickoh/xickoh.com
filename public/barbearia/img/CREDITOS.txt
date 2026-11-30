@@ -1,0 +1,14 @@
+Créditos das imagens de terceiros (protótipo Johnny King Moustache)
+
+mural-medellin.jpg e escobar-stencil.png
+  Derivados (recorte, duotone verde, extração do stencil) de "Barrio Pablo Escobar.jpg",
+  foto de Nigel Burgher (2016), CC BY 2.0.
+  https://commons.wikimedia.org/wiki/File:Barrio_Pablo_Escobar.jpg
+  https://www.flickr.com/photos/134672109@N08/31499028983/
+
+escobar-assinatura.svg
+  "Pablo Escobar signature.svg", domínio público (Wikimedia Commons).
+  https://commons.wikimedia.org/wiki/File:Pablo_Escobar_signature.svg
+
+logo.png, logo-transparente.png, joao.jpg, joao-retrato.jpg
+  Fornecidos pelo cliente.
