@@ -207,7 +207,16 @@ function renderCrumbs() {
   }).join('');
 }
 
+// Ao mudar de passo, traz o formulário para o topo do ecrã (sobretudo no telemóvel, onde ficava a meio).
+function focusBooking() {
+  const el = $('#booking');
+  const r = el.getBoundingClientRect();
+  if (r.top < 60 || r.top > innerHeight * 0.35) el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+}
+
 function renderBooking() {
+  if (booking.shownStep != null && booking.shownStep !== booking.step) requestAnimationFrame(focusBooking);
+  booking.shownStep = booking.step;
   renderCrumbs();
   const stage = $('#step-stage');
   const D = db();
@@ -236,7 +245,7 @@ function renderBooking() {
         <button class="btn btn-mint" type="submit">Confirmar marcação</button>
         <p class="lede" style="font-size:.85rem">Recebes um SMS de lembrete na véspera (simulado no protótipo).</p>
       </form>
-      ${ticketHtml(b, s)}
+      <div class="ticket-wrap">${ticketHtml(b, s)}</div>
     </div>`;
     $('#bk-name').focus({ preventScroll: true });
   } else if (booking.step === 5) {
@@ -295,7 +304,7 @@ function renderWhen(stage) {
   const group = (title, list) => list.length ? `<p class="slot-group">${title}</p><div class="slots">${list.map((s) => `<button class="slot${s === booking.time ? ' sel' : ''}" data-time="${s}">${s}</button>`).join('')}</div>` : '';
   const b = BARBERS.find((x) => x.id === booking.barber);
 
-  stage.innerHTML = `<div class="step"><h3>Quando dá jeito?</h3><div class="when">
+  stage.innerHTML = `<div class="step step-when"><h3>Quando dá jeito?</h3><div class="when">
     <div>
       <div class="cal-head">
         <button class="icon-btn" data-month="-1" ${m <= minMonth ? 'disabled' : ''} aria-label="Mês anterior">‹</button>
@@ -303,7 +312,7 @@ function renderWhen(stage) {
         <button class="icon-btn" data-month="1" ${m >= maxMonth ? 'disabled' : ''} aria-label="Mês seguinte">›</button>
       </div>
       <div class="cal-grid">${cells}</div>
-      <div class="legend"><span><i style="background:var(--ok)"></i>Com vagas</span><span><i style="background:var(--amber)"></i>Poucas vagas</span><span><i style="background:var(--red)"></i>Cheio</span><span><i style="background:var(--muted);opacity:.4"></i>Fechado</span></div>
+      <div class="legend"><span><i style="background:var(--mint)"></i>Com vagas</span><span><i style="box-shadow:inset 0 0 0 1.5px var(--mint)"></i>Poucas vagas</span><span><i style="background:#56605a"></i>Cheio</span><span><i style="background:var(--muted);opacity:.4"></i>Fechado</span></div>
     </div>
     <div>
       <p class="slots-head">${fmtDate(booking.date, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
@@ -330,7 +339,11 @@ function bookingEvents() {
       booking.month = new Date(m.getFullYear(), m.getMonth() + Number(t.dataset.month), 1);
       renderBooking(); return;
     }
-    if (t.dataset.date) { booking.date = t.dataset.date; booking.time = null; renderBooking(); return; }
+    if (t.dataset.date) {
+      booking.date = t.dataset.date; booking.time = null; renderBooking();
+      if (matchMedia('(max-width: 700px)').matches) $('.slots-head')?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'nearest' });
+      return;
+    }
     if (t.dataset.time) { booking.time = t.dataset.time; snip(1); booking.step = 4; renderBooking(); return; }
     if (t.id === 'bk-again') { Object.assign(booking, { step: 1, barber: null, service: null, date: null, time: null, month: null }); renderBooking(); return; }
     if (t.id === 'bk-admin') { location.hash = '#admin-marcacoes'; }

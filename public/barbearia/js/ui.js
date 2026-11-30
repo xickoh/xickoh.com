@@ -56,6 +56,24 @@ export function snip(times = 2) {
   } catch { /* sem áudio */ }
 }
 
+// Sopro: ruído filtrado com o filtro a subir, para quando se sopra uma nota.
+export function whoosh() {
+  if (!sound.on) return;
+  try {
+    audioCtx ??= new (window.AudioContext || window.webkitAudioContext)();
+    const t = audioCtx.currentTime, len = 0.45;
+    const buf = audioCtx.createBuffer(1, Math.floor(audioCtx.sampleRate * len), audioCtx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let j = 0; j < data.length; j++) { const u = j / data.length; data[j] = (Math.random() * 2 - 1) * Math.sin(Math.PI * u) ** 1.5; }
+    const src = audioCtx.createBufferSource(); src.buffer = buf;
+    const bp = audioCtx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 0.9;
+    bp.frequency.setValueAtTime(500, t); bp.frequency.exponentialRampToValueAtTime(2600, t + len);
+    const g = audioCtx.createGain(); g.gain.value = 0.6;
+    src.connect(bp).connect(g).connect(audioCtx.destination);
+    src.start(t);
+  } catch { /* sem áudio */ }
+}
+
 // ---------- fatura (documento) ----------
 export function invoiceDoc(inv) {
   const net = round2(inv.total / 1.23);
